@@ -75,9 +75,10 @@ def download(subfolder, url="", extra=""):
         os.remove(errFile)
 
 
-def search(rep, options=""):
-    print("Starting search")
-    doTitle        = "t" in options
+def search(rep="", options=""):
+    #print("Starting search")
+    doTitleName    = "T" in options
+    doTitle        = "t" in options or doTitleName
     doArtist       = "a" in options
     doAlbum        = "A" in options
     doHardRemove   = "R" in options
@@ -89,6 +90,9 @@ def search(rep, options=""):
     doStatus       = "s" in options or doLength
     doHelp         = "h" in options
 
+    if not rep and doSoftRemove:
+        print("Removing with an empty search term is not allowed")
+        return
     if doTitle and (doArtist or doAlbum) or (doArtist and doAlbum):
         print("Title, Artist, and Album cannot go together")
         return
@@ -120,9 +124,12 @@ def search(rep, options=""):
 
         audio = ID3(path)
         if doTitle:
-            if "TIT2" not in audio.keys():
+            if "TIT2" in audio.keys():
+                name = audio["TIT2"].text[0]
+            elif doTitleName:
+                name = "" # skip title pass and only do filename pass in the for loop
+            else:
                 continue
-            name = audio["TIT2"].text[0]
         elif doArtist:
             if "TPE1" not in audio.keys():
                 continue
@@ -152,71 +159,56 @@ def search(rep, options=""):
         #    print(name)
 
         searched += 1
-        if rep in name.lower() or (doEnds and name.startswith(rep[0]) and name.endswith(rep[-1])):
-            size += os.path.getsize(path)
-            matched += 1
-            newName = name
-            if doFound:
-                foundFile.write(file+"\n")
-            if doLength:
-               length += MP3(path).info.length
+        counted = False
+        for i in range(1 + doTitleName): # if doTitleName do a second pass for filename
+            if i == 1: # on second pass switch to filename
+                name = file.removesuffix(".mp3")
+            if rep in name.lower() or (doEnds and name.startswith(rep[0]) and name.endswith(rep[-1])):
+                newName = name
+                if not counted:
+                    counted = True
+                    matched += 1
+                    size += os.path.getsize(path)
+                    if doFound:
+                        foundFile.write(file+"\n")
+                    if doLength:
+                       length += MP3(path).info.length
 
-            if doEnds and doSoftRemove:
-                newName = newName[1:-1].removeprefix("　").removeprefix(" ").removesuffix("　").removesuffix(" ")
-            elif doHardRemove:
-                index = newName.lower().find(rep)
-                newName = newName[:index] + newName[index+len(rep):]
-            else:
-                if newName.lower().startswith(rep):
-                    b_or_e += 1
-                    if doSoftRemove:
-                        newName = newName[len(rep):].removeprefix("　").removeprefix(" ")
-                if newName.lower().endswith(rep):
-                    b_or_e += 1
-                    if doSoftRemove:
-                        newName = newName[:-len(rep)].removesuffix("　").removesuffix(" ")
-
-            if not (doSoftRemove and newName == name):
-                if doArtist:
-                    print(f"{newName}\t->\t{file}")
+                if doEnds and doSoftRemove:
+                    newName = newName[1:-1].removeprefix("　").removeprefix(" ").removesuffix("　").removesuffix(" ")
+                elif doHardRemove:
+                    index = newName.lower().find(rep)
+                    newName = newName[:index] + newName[index+len(rep):]
+                    newName = re.sub(r" {2,}", " ", newName) # removes double spaces
                 else:
-                    print(newName)
+                    if newName.lower().startswith(rep):
+                        b_or_e += 1
+                        if doSoftRemove:
+                            newName = newName[len(rep):].removeprefix("　").removeprefix(" ")
+                    if newName.lower().endswith(rep):
+                        b_or_e += 1
+                        if doSoftRemove:
+                            newName = newName[:-len(rep)].removesuffix("　").removesuffix(" ")
 
-            if doSoftRemove:
-                if doTitle:
-                    audio["TIT2"] = TIT2(encoding=3, text=newName)
-                    audio.save(v2_version=3)
-                elif doArtist:
-                    audio["TPE1"] = TPE1(encoding=3, text=newName)
-                    audio.save(v2_version=3)
-                elif doAlbum:
-                    audio["TALB"] = TALB(encoding=3, text=newName)
-                    audio.save(v2_version=3)
-                else:
-                    os.rename(path, os.path.join(dir, newName+".mp3"))
+                if not (doSoftRemove and newName == name):
+                    if doArtist:
+                        print(f"{newName}\t->\t{file}")
+                    else:
+                        print(newName)
 
-    if doHardRemove:
-        for file in list(os.listdir(dir)): # removes double spaces in files, titles, and artists
-            if not file.endswith(".mp3"):
-                continue
-            path = os.path.join(dir, file)
-            audio = ID3(path)
-            if "TIT2" in audio.keys() and "  " in audio["TIT2"].text[0]:
-                newName = re.sub(r" {2,}", " ", audio["TIT2"].text[0])
-                audio["TIT2"] = TIT2(encoding=3, text=newName)
-                audio.save(v2_version=3)
-            if "TPE1" in audio.keys() and "  " in audio["TPE1"].text[0]:
-                newName = re.sub(r" {2,}", " ", audio["TPE1"].text[0])
-                audio["TPE1"] = TPE1(encoding=3, text=newName)
-                audio.save(v2_version=3)
-            if "TALB" in audio.keys() and "  " in audio["TALB"].text[0]:
-                newName = re.sub(r" {2,}", " ", audio["TALB"].text[0])
-                audio["TALB"] = TALB(encoding=3, text=newName)
-                audio.save(v2_version=3)
-            if "  " in file:
-                newName = re.sub(r" {2,}", " ", file)
-                newPath = os.path.join(dir, newName)
-                os.rename(path, newPath)
+                if doSoftRemove and newName != name:
+                    if doTitle and i == 0: # only change title on the first pass, change filename on second pass
+                        audio["TIT2"] = TIT2(encoding=3, text=newName)
+                        audio.save(v2_version=3)
+                    elif doArtist:
+                        audio["TPE1"] = TPE1(encoding=3, text=newName)
+                        audio.save(v2_version=3)
+                    elif doAlbum:
+                        audio["TALB"] = TALB(encoding=3, text=newName)
+                        audio.save(v2_version=3)
+                    else:
+                        os.rename(path, os.path.join(dir, newName+".mp3"))
+
     if doStatus:
         print(f"\nsearched: {searched}")
         print(f"matched: {matched}")
@@ -236,6 +228,7 @@ def search(rep, options=""):
     if doHelp:
         print("\nOPTIONS:")
         print("t - title         - search through titles instead of file names")
+        print("T - title name    - search through titles and filenames")
         print("a - artist        - search through artists instead of file names")
         print("A - album         - search through albums instead of file names")
         print("R - hard remove   - remove term anywhere in the name")
