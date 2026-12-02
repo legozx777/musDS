@@ -207,7 +207,9 @@ def search(rep="", options=""):
                         audio["TALB"] = TALB(encoding=3, text=newName)
                         audio.save(v2_version=3)
                     else:
-                        os.rename(path, os.path.join(dir, newName+".mp3"))
+                        newPath = os.path.join(dir, newName+".mp3")
+                        os.rename(path, newPath)
+                        path = newPath
 
     if doStatus:
         print(f"\nsearched: {searched}")
